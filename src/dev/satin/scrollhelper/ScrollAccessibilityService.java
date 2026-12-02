@@ -22,6 +22,7 @@ import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -37,6 +38,18 @@ public class ScrollAccessibilityService extends AccessibilityService implements 
     private WindowManager.LayoutParams barParams;
     private View topTapView;
     private boolean overlaysAdded = false;
+    // The bar + grab windows exist only while the scrollbar is enabled.
+    // Kept attached when disabled, their two stacked 0.8-alpha windows made the
+    // top-right corner obscure other apps, and Android dropped those touches.
+    private boolean barWindowsAttached = false;
+    private static final Object SCROLL_TOP_TOKEN = new Object();
+    // The top tap window exists only while "Tap status bar" is on,
+    // and is untouchable whenever the status bar is hidden (fullscreen apps).
+    private WindowManager.LayoutParams topParams;
+    private boolean topWindowAttached = false;
+    private boolean statusBarVisible = true;
+    private int statusBarInsetPx = 0;
+    private int topTapMaxHeightPx = 0;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
 
@@ -146,6 +159,102 @@ public class ScrollAccessibilityService extends AccessibilityService implements 
         SENSITIVE_PACKAGES.add("com.nomadglobal.app");
         SENSITIVE_PACKAGES.add("br.com.avenue.mobile");
         SENSITIVE_PACKAGES.add("com.binance.dev");
+        // Banks, payment, brokerage, crypto exchange/wallet and ID apps
+        // (package names verified on Google Play). Extra local entries:
+        // res/raw/sensitive_packages_local.txt (gitignored).
+        SENSITIVE_PACKAGES.add("app.phantom");
+        SENSITIVE_PACKAGES.add("at.erstebank.george");
+        SENSITIVE_PACKAGES.add("atws.app");
+        SENSITIVE_PACKAGES.add("br.com.intermedium");
+        SENSITIVE_PACKAGES.add("br.gov.caixa.tem");
+        SENSITIVE_PACKAGES.add("co.mona.android");
+        SENSITIVE_PACKAGES.add("co.uk.getmondo");
+        SENSITIVE_PACKAGES.add("com.alipay.antbank.sg.portal");
+        SENSITIVE_PACKAGES.add("com.americanexpress.android.acctsvcs.us");
+        SENSITIVE_PACKAGES.add("com.barclays.android.barclaysmobilebanking");
+        SENSITIVE_PACKAGES.add("com.binance.dev");
+        SENSITIVE_PACKAGES.add("com.binance.us");
+        SENSITIVE_PACKAGES.add("com.bitcoin.mwallet");
+        SENSITIVE_PACKAGES.add("com.bitfinex.mobileapp");
+        SENSITIVE_PACKAGES.add("com.bitget.exchange");
+        SENSITIVE_PACKAGES.add("com.bitpanda.bitpanda");
+        SENSITIVE_PACKAGES.add("com.bunq.android");
+        SENSITIVE_PACKAGES.add("com.bybit.app");
+        SENSITIVE_PACKAGES.add("com.chase.sig.android");
+        SENSITIVE_PACKAGES.add("com.citi.citimobile");
+        SENSITIVE_PACKAGES.add("com.coinbase.android");
+        SENSITIVE_PACKAGES.add("com.commerzbank.photoTAN");
+        SENSITIVE_PACKAGES.add("com.crypto.exchange");
+        SENSITIVE_PACKAGES.add("com.db.pwcc.dbmobile");
+        SENSITIVE_PACKAGES.add("com.dbs.sg.dbsmbanking");
+        SENSITIVE_PACKAGES.add("com.discoverfinancial.mobile");
+        SENSITIVE_PACKAGES.add("com.eg.android.AlipayGphone");
+        SENSITIVE_PACKAGES.add("com.etoro.openbook");
+        SENSITIVE_PACKAGES.add("com.gateio.gateio");
+        SENSITIVE_PACKAGES.add("com.google.android.apps.walletnfcrel");
+        SENSITIVE_PACKAGES.add("com.grppl.android.shell.CMBlloydsTSB73");
+        SENSITIVE_PACKAGES.add("com.grppl.android.shell.halifax");
+        SENSITIVE_PACKAGES.add("com.htsu.hsbcpersonalbanking");
+        SENSITIVE_PACKAGES.add("com.infonow.bofa");
+        SENSITIVE_PACKAGES.add("com.ing.mobile");
+        SENSITIVE_PACKAGES.add("com.itau");
+        SENSITIVE_PACKAGES.add("com.kraken.invest.app");
+        SENSITIVE_PACKAGES.add("com.kraken.trade");
+        SENSITIVE_PACKAGES.add("com.kubi.kucoin");
+        SENSITIVE_PACKAGES.add("com.kucoin.wallet");
+        SENSITIVE_PACKAGES.add("com.ledger.live");
+        SENSITIVE_PACKAGES.add("com.mercadopago.wallet");
+        SENSITIVE_PACKAGES.add("com.mexcpro.client");
+        SENSITIVE_PACKAGES.add("com.mycelium.wallet");
+        SENSITIVE_PACKAGES.add("com.nu.production");
+        SENSITIVE_PACKAGES.add("com.ocbc.mobile");
+        SENSITIVE_PACKAGES.add("com.okinc.okex.gp");
+        SENSITIVE_PACKAGES.add("com.paypal.android.p2pmobile");
+        SENSITIVE_PACKAGES.add("com.rbs.mobile.android.natwest");
+        SENSITIVE_PACKAGES.add("com.revolut.business");
+        SENSITIVE_PACKAGES.add("com.revolut.revolut");
+        SENSITIVE_PACKAGES.add("com.revolut.revolutx");
+        SENSITIVE_PACKAGES.add("com.robinhood.android");
+        SENSITIVE_PACKAGES.add("com.samsung.android.spay");
+        SENSITIVE_PACKAGES.add("com.saxobank.go");
+        SENSITIVE_PACKAGES.add("com.squareup.cash");
+        SENSITIVE_PACKAGES.add("com.starlingbank.android");
+        SENSITIVE_PACKAGES.add("com.transferwise.android");
+        SENSITIVE_PACKAGES.add("com.uob.mighty.app");
+        SENSITIVE_PACKAGES.add("com.usaa.mobile.android.usaa");
+        SENSITIVE_PACKAGES.add("com.venmo");
+        SENSITIVE_PACKAGES.add("com.vivawallet.spoc.payapp");
+        SENSITIVE_PACKAGES.add("com.wallet.crypto.trustapp");
+        SENSITIVE_PACKAGES.add("com.wf.wellsfargomobile");
+        SENSITIVE_PACKAGES.add("cz.airbank.android");
+        SENSITIVE_PACKAGES.add("cz.csas.georgego");
+        SENSITIVE_PACKAGES.add("cz.csob.ceb");
+        SENSITIVE_PACKAGES.add("cz.csob.smart");
+        SENSITIVE_PACKAGES.add("cz.csob.smartklic");
+        SENSITIVE_PACKAGES.add("cz.fio.sb2");
+        SENSITIVE_PACKAGES.add("cz.gov.edoklady");
+        SENSITIVE_PACKAGES.add("cz.mbank");
+        SENSITIVE_PACKAGES.add("cz.moneta.smartbanka");
+        SENSITIVE_PACKAGES.add("cz.rb.app.smartphonebanking");
+        SENSITIVE_PACKAGES.add("de.commerzbanking.mobil");
+        SENSITIVE_PACKAGES.add("de.number26.android");
+        SENSITIVE_PACKAGES.add("de.traderepublic.app");
+        SENSITIVE_PACKAGES.add("exodusmovement.exodus");
+        SENSITIVE_PACKAGES.add("ge.bog.businessbank");
+        SENSITIVE_PACKAGES.add("ge.bog.mobilebank");
+        SENSITIVE_PACKAGES.add("hu.otpbank.mobile");
+        SENSITIVE_PACKAGES.add("io.metamask");
+        SENSITIVE_PACKAGES.add("io.trezor.suite");
+        SENSITIVE_PACKAGES.add("io.zerion.android");
+        SENSITIVE_PACKAGES.add("net.bitstamp.app");
+        SENSITIVE_PACKAGES.add("org.toshi");
+        SENSITIVE_PACKAGES.add("piuk.blockchain.android");
+        SENSITIVE_PACKAGES.add("pl.ing.mojeing");
+        SENSITIVE_PACKAGES.add("pl.mbank");
+        SENSITIVE_PACKAGES.add("pl.pkobp.iko");
+        SENSITIVE_PACKAGES.add("pro.huobi");
+        SENSITIVE_PACKAGES.add("uk.co.hsbc.hsbcukmobilebanking");
+        SENSITIVE_PACKAGES.add("uk.co.santander.santanderUK");
 
         // Apps and browsers that already render their own right-edge scrollbar
         NATIVE_SCROLLBAR_PACKAGES.add("com.t3tools.t3code");
@@ -233,6 +342,7 @@ public class ScrollAccessibilityService extends AccessibilityService implements 
                 @Override
                 public void onSharedPreferenceChanged(SharedPreferences sharedPreferences, String key) {
                     refreshCaches();
+                    syncBarWindows();
                 }
             };
 
@@ -269,6 +379,7 @@ public class ScrollAccessibilityService extends AccessibilityService implements 
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         refreshCaches();
+        resetTrackBounds();
     }
 
     @Override
@@ -277,11 +388,28 @@ public class ScrollAccessibilityService extends AccessibilityService implements 
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE);
         refreshCaches();
+        loadLocalSensitivePackages();
         if (!prefsListenerRegistered) {
             prefs.registerOnSharedPreferenceChangeListener(prefsListener);
             prefsListenerRegistered = true;
         }
         ensureOverlaysAdded();
+    }
+
+    // Optional per-device list (one package per line, # comments), compiled in
+    // from res/raw/sensitive_packages_local.txt when that file exists.
+    private void loadLocalSensitivePackages() {
+        int id = getResources().getIdentifier("sensitive_packages_local", "raw", getPackageName());
+        if (id == 0) return;
+        try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(
+                getResources().openRawResource(id), java.nio.charset.StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                line = line.trim();
+                if (!line.isEmpty() && !line.startsWith("#")) SENSITIVE_PACKAGES.add(line);
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     private boolean isScrollbarEnabled() {
@@ -377,7 +505,7 @@ public class ScrollAccessibilityService extends AccessibilityService implements 
     // Only the small grab window takes touches; the drawing window never
     // does, so taps next to the thumb (menus, buttons) reach the app.
     private void setBarTouchable(boolean touchable) {
-        if (wm == null || grabView == null || grabParams == null || !overlaysAdded) return;
+        if (wm == null || grabView == null || grabParams == null || !overlaysAdded || !barWindowsAttached) return;
         if (this.barTouchable == touchable) return;
         this.barTouchable = touchable;
         if (touchable) {
@@ -403,7 +531,7 @@ public class ScrollAccessibilityService extends AccessibilityService implements 
     }
 
     private void positionGrabWindow() {
-        if (wm == null || grabView == null || grabParams == null || !overlaysAdded || isDragging) return;
+        if (wm == null || grabView == null || grabParams == null || !overlaysAdded || !barWindowsAttached || isDragging) return;
         if (scrollBarView == null || scrollBarView.getHeight() <= 0) return;
         float density = cachedDensity;
         int viewH = scrollBarView.getHeight();
@@ -460,8 +588,7 @@ public class ScrollAccessibilityService extends AccessibilityService implements 
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                        | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED,
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT
         );
         barParams.gravity = Gravity.END | Gravity.TOP;
@@ -477,8 +604,7 @@ public class ScrollAccessibilityService extends AccessibilityService implements 
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                        | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED,
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT
         );
         grabParams.gravity = Gravity.END | Gravity.TOP;
@@ -575,19 +701,39 @@ public class ScrollAccessibilityService extends AccessibilityService implements 
         topTapView = new View(this);
         topTapView.setBackgroundColor(Color.TRANSPARENT);
 
-        WindowManager.LayoutParams topParams = new WindowManager.LayoutParams(
+        topParams = new WindowManager.LayoutParams(
                 (int) (90 * density),
                 (int) (36 * density),
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-                        | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED,
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT
         );
         topParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
         topParams.y = 0;
+        final int topTapMaxH = topParams.height;
+        topTapMaxHeightPx = topTapMaxH;
+
+        // Follow the status bar: with no visible status bar (fullscreen video,
+        // games, camera, landscape) the window must not sit over app content,
+        // and it must never be taller than the status bar itself.
+        topTapView.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override
+            public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                // Overlay windows don't get reliable status bar visibility in
+                // their insets (always "hidden" on Android 16), so only the
+                // height comes from here; visibility comes from getWindows().
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    statusBarInsetPx = insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top;
+                } else {
+                    statusBarInsetPx = insets.getSystemWindowInsetTop();
+                }
+                applyTopWindowState(topTapMaxH);
+                return insets;
+            }
+        });
 
         topTapView.setOnTouchListener(new View.OnTouchListener() {
             private float downX, downY;
@@ -607,7 +753,7 @@ public class ScrollAccessibilityService extends AccessibilityService implements 
                         long dt = System.currentTimeMillis() - downTime;
                         if (dy > 25 * density) {
                             performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
-                        } else if (isTopTapEnabled() && dx < 20 * density && dt < 500) {
+                        } else if (isTopTapEnabled() && statusBarVisible && dx < 20 * density && dt < 500) {
                             v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                             scrollToTopBurst();
                         }
@@ -617,13 +763,78 @@ public class ScrollAccessibilityService extends AccessibilityService implements 
             }
         });
 
-        try {
-            wm.addView(scrollBarView, barParams);
-            wm.addView(grabView, grabParams);
-            wm.addView(topTapView, topParams);
-            overlaysAdded = true;
-        } catch (Exception ignored) {
-            overlaysAdded = false;
+        overlaysAdded = true;
+        syncBarWindows();
+    }
+
+    private void applyTopWindowState(int maxH) {
+        if (wm == null || topParams == null || topTapView == null) return;
+        int wantH = statusBarInsetPx > 0 ? Math.min(maxH, statusBarInsetPx) : maxH;
+        boolean untouchable = !statusBarVisible;
+        boolean isUntouchable = (topParams.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0;
+        if (topParams.height == wantH && untouchable == isUntouchable) return;
+        topParams.height = wantH;
+        if (untouchable) {
+            topParams.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        } else {
+            topParams.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        }
+        if (topWindowAttached) {
+            try {
+                wm.updateViewLayout(topTapView, topParams);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    // Attach or detach the scrollbar drawing window and its grab window to
+    // match the "Right-edge scrollbar" setting.
+    private void syncBarWindows() {
+        if (wm == null || !overlaysAdded) return;
+        boolean wantTop = isTopTapEnabled();
+        if (topTapView != null && topParams != null && wantTop != topWindowAttached) {
+            try {
+                if (wantTop) {
+                    wm.addView(topTapView, topParams);
+                } else {
+                    wm.removeViewImmediate(topTapView);
+                }
+                topWindowAttached = wantTop;
+            } catch (Exception ignored) {
+            }
+        }
+        if (scrollBarView == null || grabView == null) return;
+        boolean want = isScrollbarEnabled();
+        if (want == barWindowsAttached) return;
+        if (want) {
+            try {
+                wm.addView(scrollBarView, barParams);
+            } catch (Exception e) {
+                return;
+            }
+            try {
+                wm.addView(grabView, grabParams);
+            } catch (Exception e) {
+                try { wm.removeViewImmediate(scrollBarView); } catch (Exception ignored) {}
+                return;
+            }
+            barWindowsAttached = true;
+        } else {
+            if (isDragging) {
+                isDragging = false;
+                if (scrubActive) {
+                    scrubActive = false;
+                    liftVirtualFinger(true);
+                }
+                handler.removeCallbacks(dragPageStepper);
+                handler.removeCallbacks(scrubPump);
+            }
+            hideScrollbarImmediate();
+            barWindowsAttached = false;
+            barTouchable = false;
+            grabParams.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            try { wm.removeViewImmediate(grabView); } catch (Exception ignored) {}
+            try { wm.removeViewImmediate(scrollBarView); } catch (Exception ignored) {}
         }
     }
 
@@ -667,7 +878,7 @@ public class ScrollAccessibilityService extends AccessibilityService implements 
         float ratioLerp = 1f - (float) Math.exp(-8f * dt);
         float widthLerp = 1f - (float) Math.exp(-20f * dt);
 
-        if (displayedAlpha > 0.01f)        // The smoothed trajectory is already continuous; following it
+        // The smoothed trajectory is already continuous; following it
         // with another exponential lerp only added lag and jerk.
         displayedFraction = isDragging
                 ? displayedFraction + (predicted - displayedFraction) * 0.92f
@@ -722,9 +933,24 @@ public class ScrollAccessibilityService extends AccessibilityService implements 
             ensureOverlaysAdded();
             if (!overlaysAdded) return;
         }
+        if (topWindowAttached != isTopTapEnabled() || barWindowsAttached != isScrollbarEnabled()) {
+            syncBarWindows();
+        }
+
+        // Overlays and gestures live on the main display only; events from
+        // secondary displays and the keyboard must not change the
+        // "current app" (that reset trackers and wrote prefs on every IME show).
+        int type = event.getEventType();
+        if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED || type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            updateStatusBarVisibility();
+            if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) return;
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 33
+                && event.getDisplayId() != android.view.Display.DEFAULT_DISPLAY) return;
 
         CharSequence pkgCs = event.getPackageName();
         String pkg = pkgCs != null ? pkgCs.toString() : "";
+        if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && isImePackage(pkg)) return;
 
         boolean isSelfApp = pkg.equals(getPackageName());
         boolean blockedPkg = IGNORED_PACKAGES.contains(pkg)
@@ -1092,7 +1318,94 @@ public class ScrollAccessibilityService extends AccessibilityService implements 
         return sampleFraction[sampleCount - 1];
     }
 
+    // Status bar shown = SystemUI exposes a TYPE_SYSTEM window at the top edge.
+    // Unknown (no window list) counts as shown, i.e. upstream behaviour.
+    private void updateStatusBarVisibility() {
+        boolean shown = true;
+        try {
+            java.util.List<android.view.accessibility.AccessibilityWindowInfo> ws = getWindows();
+            if (ws != null && !ws.isEmpty()) {
+                shown = false;
+                Rect r = new Rect();
+                for (android.view.accessibility.AccessibilityWindowInfo w : ws) {
+                    if (android.os.Build.VERSION.SDK_INT >= 30
+                            && w.getDisplayId() != android.view.Display.DEFAULT_DISPLAY) continue;
+                    if (w.getType() != android.view.accessibility.AccessibilityWindowInfo.TYPE_SYSTEM) continue;
+                    w.getBoundsInScreen(r);
+                    if (r.top <= 0 && r.height() > 0 && r.height() < 120 * cachedDensity
+                            && r.width() > cachedMetrics.widthPixels / 2) {
+                        shown = true;
+                        break;
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            shown = true;
+        }
+        if (shown != statusBarVisible) {
+            statusBarVisible = shown;
+            if (topParams != null) applyTopWindowState(topTapMaxHeightPx);
+        }
+    }
+
+    private boolean isImePackage(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return false;
+        try {
+            String ime = Settings.Secure.getString(getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
+            return ime != null && ime.startsWith(pkg + "/");
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    // 1 = some vertical list can still scroll up, 0 = lists found
+    // but all are at the top, -1 = unknown (no scrollable node exposed).
+    private int canScrollUpMore() {
+        AccessibilityNodeInfo root;
+        try {
+            root = getRootInActiveWindow();
+        } catch (Exception e) {
+            return -1;
+        }
+        if (root == null) return -1;
+        java.util.ArrayDeque<AccessibilityNodeInfo> queue = new java.util.ArrayDeque<>();
+        queue.add(root);
+        int visited = 0;
+        boolean sawScrollable = false;
+        Rect r = new Rect();
+        while (!queue.isEmpty() && visited < 400) {
+            AccessibilityNodeInfo n = queue.poll();
+            visited++;
+            if (n == null) continue;
+            if (n.isScrollable() && n.isVisibleToUser()) {
+                n.getBoundsInScreen(r);
+                if (r.height() >= 200 * cachedDensity) {
+                    sawScrollable = true;
+                    for (AccessibilityNodeInfo.AccessibilityAction a : n.getActionList()) {
+                        if (a.getId() == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                                || a.getId() == android.R.id.accessibilityActionScrollUp) {
+                            return 1;
+                        }
+                    }
+                }
+            }
+            for (int i = 0; i < n.getChildCount(); i++) {
+                AccessibilityNodeInfo c = n.getChild(i);
+                if (c != null) queue.add(c);
+            }
+        }
+        return sawScrollable ? 0 : -1;
+    }
+
     private void scrollToTopBurst() {
+        // "Pause in banking apps" and the user's exclusions also
+        // stop the injected swipes, not only the scrollbar drawing.
+        if ((shouldHideInBanks() && SENSITIVE_PACKAGES.contains(currentPackage))
+                || isUserExcludedPackage(currentPackage)) {
+            return;
+        }
+        // Already at the top: a swipe-down would only trigger pull-to-refresh.
+        if (canScrollUpMore() == 0) return;
         ScrollTracker tracker = trackers.get(currentPackage);
         if (tracker != null) {
             tracker.cumulativePixels = 0f;
@@ -1115,10 +1428,15 @@ public class ScrollAccessibilityService extends AccessibilityService implements 
         }
 
         DisplayMetrics dm = cachedMetrics;
+        handler.removeCallbacksAndMessages(SCROLL_TOP_TOKEN);
         for (int i = 0; i < 4; i++) {
-            handler.postDelayed(new Runnable() {
+            handler.postAtTime(new Runnable() {
                 @Override
                 public void run() {
+                    if (canScrollUpMore() == 0) {
+                        handler.removeCallbacksAndMessages(SCROLL_TOP_TOKEN);
+                        return;
+                    }
                     Path p = new Path();
                     p.moveTo(dm.widthPixels * 0.46f, dm.heightPixels * 0.20f);
                     p.lineTo(dm.widthPixels * 0.46f, dm.heightPixels * 0.85f);
@@ -1126,7 +1444,7 @@ public class ScrollAccessibilityService extends AccessibilityService implements 
                     b.addStroke(new GestureDescription.StrokeDescription(p, 0, 75));
                     dispatchGesture(b.build(), null, null);
                 }
-            }, i * 110L);
+            }, SCROLL_TOP_TOKEN, android.os.SystemClock.uptimeMillis() + i * 110L);
         }
     }
 
@@ -1304,16 +1622,27 @@ public class ScrollAccessibilityService extends AccessibilityService implements 
     @Override
     public void onDestroy() {
         super.onDestroy();
-        if (wm != null && overlaysAdded) {
-            try {
-                if (scrollBarView != null) wm.removeView(scrollBarView);
-                if (grabView != null) wm.removeView(grabView);
-                if (topTapView != null) wm.removeView(topTapView);
-            } catch (Exception ignored) {
-            }
-            overlaysAdded = false;
+        Choreographer.getInstance().removeFrameCallback(this);
+        animRunning = false;
+        handler.removeCallbacksAndMessages(null);
+        if (prefs != null && prefsListenerRegistered) {
+            prefs.unregisterOnSharedPreferenceChangeListener(prefsListener);
+            prefsListenerRegistered = false;
         }
+        if (wm != null) {
+            if (barWindowsAttached) {
+                try { wm.removeViewImmediate(scrollBarView); } catch (Exception ignored) {}
+                try { wm.removeViewImmediate(grabView); } catch (Exception ignored) {}
+                barWindowsAttached = false;
+            }
+            if (topWindowAttached) {
+                try { wm.removeViewImmediate(topTapView); } catch (Exception ignored) {}
+                topWindowAttached = false;
+            }
+        }
+        overlaysAdded = false;
     }
+
 
     private class ScrollBarView extends View {
         private final Paint thumbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
