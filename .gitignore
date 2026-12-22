@@ -4,3 +4,4 @@ build/
 *.idsig
 debug.keystore
 .DS_Store
+res/raw/sensitive_packages_local.txt
