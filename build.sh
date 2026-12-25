@@ -4,8 +4,56 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SDK_DIR="$ROOT_DIR/.sdk"
 BUILD_DIR="$ROOT_DIR/build"
-OUT_APK="$ROOT_DIR/scroll-helper.apk"
 KEYSTORE="$ROOT_DIR/debug.keystore"
+
+PERSONAL=false
+
+usage() {
+  echo "Usage: $0 [--personal]"
+}
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --personal)
+      PERSONAL=true
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: $1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
+
+if [ "$PERSONAL" = true ]; then
+  OUT_APK="$ROOT_DIR/scroll-helper-personal.apk"
+else
+  OUT_APK="$ROOT_DIR/scroll-helper.apk"
+fi
+
+if [ "$PERSONAL" = false ] && [ -d "$ROOT_DIR/res" ]; then
+  LOCAL_SENSITIVE_FILES=()
+  while IFS= read -r -d '' file; do
+    LOCAL_SENSITIVE_FILES+=("$file")
+  done < <(find "$ROOT_DIR/res" -mindepth 1 \( -type f -o -type l \) -name 'sensitive_packages_local*' -print0)
+
+  if [ "${#LOCAL_SENSITIVE_FILES[@]}" -gt 0 ]; then
+    {
+      echo "Error: found local sensitive package list under res/:"
+      for file in "${LOCAL_SENSITIVE_FILES[@]}"; do
+        echo "  - ${file#"$ROOT_DIR"/}"
+      done
+      echo "Refusing to bundle it into scroll-helper.apk."
+      echo "Remove the file(s) for a standard build, or run '$0 --personal' to build scroll-helper-personal.apk."
+    } >&2
+    exit 1
+  fi
+fi
 
 mkdir -p "$SDK_DIR" "$BUILD_DIR/gen" "$BUILD_DIR/classes"
 
