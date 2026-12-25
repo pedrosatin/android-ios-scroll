@@ -58,6 +58,12 @@ The service only does work when something scrolls or the thumb is being dragged.
 ./build.sh
 ```
 
+If you keep a local `res/raw/sensitive_packages_local.txt` list of extra packages to pause in, `./build.sh` refuses to build so the list is not accidentally bundled into `scroll-helper.apk`. Pass `--personal` to build a separate personal APK (`scroll-helper-personal.apk`) instead:
+
+```bash
+./build.sh --personal
+```
+
 ## License
 
 [MIT](LICENSE)
