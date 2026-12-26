@@ -31,6 +31,7 @@ import java.util.concurrent.ExecutorService;
 final class AppPickerAdapter extends BaseAdapter {
     private static final int ICON_DP = 36;
     private static final int GAP_DP = 14;
+    private static final int ROW_DP = 52;
     private static final float LIST_SCREEN_SHARE = 0.55f;
 
     private final Activity activity;
@@ -104,7 +105,7 @@ final class AppPickerAdapter extends BaseAdapter {
         String wanted = searchable(query.trim());
         visible.clear();
         for (Map.Entry<String, String> app : apps) {
-            if (searchable(app.getValue()).contains(wanted) || app.getKey().contains(wanted)) visible.add(app);
+            if (searchable(app.getValue()).contains(wanted) || searchable(app.getKey()).contains(wanted)) visible.add(app);
         }
         notifyDataSetChanged();
     }
@@ -148,6 +149,8 @@ final class AppPickerAdapter extends BaseAdapter {
         boolean isLocked = locked.contains(app.getKey());
         row.setText(isLocked ? app.getValue() + "\n" + lockedNote : app.getValue());
         row.setEnabled(!isLocked);
+        row.setMinHeight(dp(ROW_DP));
+        row.getLayoutParams().height = ViewGroup.LayoutParams.WRAP_CONTENT;
         row.setAlpha(isLocked ? 0.5f : 1f);
         row.setChecked(selected.contains(app.getKey()));
         row.setCompoundDrawablePadding(dp(GAP_DP));
