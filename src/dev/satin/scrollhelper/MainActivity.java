@@ -19,16 +19,15 @@ import android.os.Bundle;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.AdapterView;
 import android.widget.CompoundButton;
 import android.widget.LinearLayout;
-import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -278,44 +277,45 @@ public class MainActivity extends Activity {
     private void openAppPicker() {
         final SharedPreferences prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         final Set<String> excluded = excludedPackages(prefs);
-        final List<Map.Entry<String, String>> apps = launcherApps(prefs, excluded);
+        final List<Map.Entry<String, String>> apps = launcherApps(excluded);
+        final Set<String> paused = new HashSet<>();
+        final Set<String> shown = new HashSet<>();
+        boolean banksPaused = prefs.getBoolean(KEY_HIDE_IN_BANKS, true);
+        for (Map.Entry<String, String> app : apps) {
+            String pkg = app.getKey();
+            if (banksPaused && ScrollAccessibilityService.SENSITIVE_PACKAGES.contains(pkg)) {
+                paused.add(pkg);
+            } else if (!excluded.contains(pkg)) {
+                shown.add(pkg);
+            }
+        }
 
-        AlertDialog picker = new AlertDialog.Builder(this)
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this)
                 .setTitle("Show scrollbar in")
-                .setAdapter(new AppPickerAdapter(this, apps, iconLoader), null)
                 .setPositiveButton("Save", new DialogInterface.OnClickListener() {
                     @Override
-                    public void onClick(DialogInterface dialog, int which) {
+                    public void onClick(DialogInterface d, int which) {
+                        for (Map.Entry<String, String> app : apps) {
+                            String pkg = app.getKey();
+                            if (paused.contains(pkg)) continue;
+                            if (shown.contains(pkg)) excluded.remove(pkg); else excluded.add(pkg);
+                        }
                         saveExcludedPackages(prefs, excluded);
                         refreshRecentAppRow();
                     }
                 })
-                .setNegativeButton("Cancel", null)
-                .create();
-        final ListView list = picker.getListView();
-        list.setChoiceMode(ListView.CHOICE_MODE_MULTIPLE);
-        list.setOnItemClickListener(new AdapterView.OnItemClickListener() {
-            @Override
-            public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
-                String pkg = apps.get(position).getKey();
-                if (list.isItemChecked(position)) excluded.remove(pkg); else excluded.add(pkg);
-            }
-        });
-        picker.show();
-        for (int i = 0; i < apps.size(); i++) {
-            list.setItemChecked(i, !excluded.contains(apps.get(i).getKey()));
-        }
+                .setNegativeButton("Cancel", null);
+        new AppPickerAdapter(this, apps, shown, paused, "Off: Pause in banking apps", iconLoader)
+                .show(dialog, "Search apps");
     }
 
-    private List<Map.Entry<String, String>> launcherApps(SharedPreferences prefs, final Set<String> excluded) {
-        boolean banksPaused = prefs.getBoolean(KEY_HIDE_IN_BANKS, true);
+    private List<Map.Entry<String, String>> launcherApps(final Set<String> excluded) {
         PackageManager pm = getPackageManager();
         Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         Map<String, String> labels = new LinkedHashMap<>();
         for (ResolveInfo info : pm.queryIntentActivities(launcher, 0)) {
             String pkg = info.activityInfo.packageName;
             if (pkg.equals(getPackageName()) || labels.containsKey(pkg)) continue;
-            if (banksPaused && ScrollAccessibilityService.SENSITIVE_PACKAGES.contains(pkg)) continue;
             labels.put(pkg, info.loadLabel(pm).toString());
         }
         List<Map.Entry<String, String>> apps = new ArrayList<>(labels.entrySet());

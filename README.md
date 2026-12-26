@@ -9,7 +9,7 @@ Works on any Android phone (Samsung One UI, Pixel, Xiaomi, Motorola, Nothing). T
 ## Features
 
 - Renders a 120Hz right-edge scrollbar in apps that hide the native indicator, including X (Twitter) and Jetpack Compose feeds.
-- Skips `WebView`, standard `ScrollView`, and browsers that already draw their own scrollbar, plus provides a 1-tap toggle for the most recently used app and a **Choose apps** list, with icons, to pick where the scrollbar appears.
+- Skips `WebView`, standard `ScrollView`, and browsers that already draw their own scrollbar, plus provides a 1-tap toggle for the most recently used app and a **Choose apps** list, with icons and search, to pick where the scrollbar appears.
 - Expands the scrollbar pill on long-press with haptic feedback so you can drag it vertically to scrub through long lists.
 - Scrolls back to the top of any feed or browser when you tap the center of the status bar (camera cutout), while keeping swipe-down for notifications.
 - Supports Auto, Dark, and Light themes and pauses automatically inside banking apps.
