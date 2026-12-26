@@ -1,6 +1,6 @@
 # Scroll Helper
 
-An iOS-style scrollbar for Android: drag it to fly through long lists, and tap the status bar to jump back to the top. It works on Android 10 or newer, takes about 33 KB and has no dependencies.
+An iOS-style scrollbar for Android: drag it to fly through long lists, and tap the status bar to jump back to the top. It works on Android 10 or newer, takes about 160 KB and has no third-party libraries.
 
 <img src="assets/demo.gif" alt="Scroll Helper demo: the settings screen and the scrollbar moving through a list" width="280">
 
