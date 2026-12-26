@@ -144,7 +144,7 @@ public class ScrollAccessibilityService extends AccessibilityService implements 
     private final Map<String, ScrollTracker> trackers = new HashMap<>();
 
     private static final Set<String> IGNORED_PACKAGES = new HashSet<>();
-    private static final Set<String> SENSITIVE_PACKAGES = new HashSet<>();
+    static final Set<String> SENSITIVE_PACKAGES = new HashSet<>();
     private static final Set<String> NATIVE_SCROLLBAR_PACKAGES = new HashSet<>();
     static {
         IGNORED_PACKAGES.add("com.sec.android.app.launcher");

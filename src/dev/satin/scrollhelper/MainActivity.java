@@ -1,11 +1,14 @@
 package dev.satin.scrollhelper;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -16,11 +19,23 @@ import android.os.Bundle;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.AdapterView;
 import android.widget.CompoundButton;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     public static final String PREFS_NAME = "scroll_helper_prefs";
@@ -33,6 +48,8 @@ public class MainActivity extends Activity {
     public static final String KEY_EXCLUDED_PKGS = "excluded_pkgs";
     public static final String KEY_THEME_MODE = "theme_mode"; // 0 = auto, 1 = dark, 2 = light
 
+    private final ExecutorService iconLoader = Executors.newSingleThreadExecutor();
+    private TextView appsValueView;
     private TextView overlayValueView;
     private TextView a11yValueView;
     private LinearLayout recentAppContainer;
@@ -195,6 +212,19 @@ public class MainActivity extends Activity {
         optsGroup.addView(buildDivider(d));
         optsGroup.addView(buildSwitchRow(d, prefs, KEY_HIDE_IN_BANKS, true, "Pause in banking apps"));
         optsGroup.addView(buildDivider(d));
+        appsValueView = new TextView(this);
+        optsGroup.addView(buildActionRow(
+                d,
+                "Choose apps",
+                appsValueView,
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        openAppPicker();
+                    }
+                }
+        ));
+        optsGroup.addView(buildDivider(d));
         TextView a11yNote = new TextView(this);
         a11yNote.setText("This app has no notification of its own. Any Accessibility tile in the shade is from the system while the service is on — turn the service off above to remove it.");
         a11yNote.setTextColor(textSecondary);
@@ -221,7 +251,90 @@ public class MainActivity extends Activity {
 
         setContentView(scrollView);
         refreshPermissionLabels();
+        refreshAppsValue();
         refreshRecentAppRow();
+    }
+
+    private static Set<String> excludedPackages(SharedPreferences prefs) {
+        Set<String> excluded = new LinkedHashSet<>();
+        for (String part : prefs.getString(KEY_EXCLUDED_PKGS, "").split(",")) {
+            String trimmed = part.trim();
+            if (!trimmed.isEmpty()) excluded.add(trimmed);
+        }
+        return excluded;
+    }
+
+    private void saveExcludedPackages(SharedPreferences prefs, Set<String> excluded) {
+        prefs.edit().putString(KEY_EXCLUDED_PKGS, String.join(",", excluded)).apply();
+        refreshAppsValue();
+    }
+
+    private void refreshAppsValue() {
+        if (appsValueView == null) return;
+        int hidden = excludedPackages(getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)).size();
+        appsValueView.setText(hidden == 0 ? "All ›" : hidden + " off ›");
+    }
+
+    private void openAppPicker() {
+        final SharedPreferences prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        final Set<String> excluded = excludedPackages(prefs);
+        final List<Map.Entry<String, String>> apps = launcherApps(prefs, excluded);
+
+        AlertDialog picker = new AlertDialog.Builder(this)
+                .setTitle("Show scrollbar in")
+                .setAdapter(new AppPickerAdapter(this, apps, iconLoader), null)
+                .setPositiveButton("Save", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        saveExcludedPackages(prefs, excluded);
+                        refreshRecentAppRow();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .create();
+        final ListView list = picker.getListView();
+        list.setChoiceMode(ListView.CHOICE_MODE_MULTIPLE);
+        list.setOnItemClickListener(new AdapterView.OnItemClickListener() {
+            @Override
+            public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
+                String pkg = apps.get(position).getKey();
+                if (list.isItemChecked(position)) excluded.remove(pkg); else excluded.add(pkg);
+            }
+        });
+        picker.show();
+        for (int i = 0; i < apps.size(); i++) {
+            list.setItemChecked(i, !excluded.contains(apps.get(i).getKey()));
+        }
+    }
+
+    private List<Map.Entry<String, String>> launcherApps(SharedPreferences prefs, final Set<String> excluded) {
+        boolean banksPaused = prefs.getBoolean(KEY_HIDE_IN_BANKS, true);
+        PackageManager pm = getPackageManager();
+        Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        Map<String, String> labels = new LinkedHashMap<>();
+        for (ResolveInfo info : pm.queryIntentActivities(launcher, 0)) {
+            String pkg = info.activityInfo.packageName;
+            if (pkg.equals(getPackageName()) || labels.containsKey(pkg)) continue;
+            if (banksPaused && ScrollAccessibilityService.SENSITIVE_PACKAGES.contains(pkg)) continue;
+            labels.put(pkg, info.loadLabel(pm).toString());
+        }
+        List<Map.Entry<String, String>> apps = new ArrayList<>(labels.entrySet());
+        Collections.sort(apps, new Comparator<Map.Entry<String, String>>() {
+            @Override
+            public int compare(Map.Entry<String, String> a, Map.Entry<String, String> b) {
+                boolean aOff = excluded.contains(a.getKey());
+                boolean bOff = excluded.contains(b.getKey());
+                if (aOff != bOff) return aOff ? -1 : 1;
+                return String.CASE_INSENSITIVE_ORDER.compare(a.getValue(), b.getValue());
+            }
+        });
+        return apps;
+    }
+
+    @Override
+    protected void onDestroy() {
+        iconLoader.shutdownNow();
+        super.onDestroy();
     }
 
     private void refreshRecentAppRow() {
@@ -262,29 +375,16 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         row.addView(left, leftLp);
 
-        final String excludedCsv = prefs.getString(KEY_EXCLUDED_PKGS, "");
-        boolean isExcluded = ("," + excludedCsv + ",").contains("," + lastPkg + ",");
+        boolean isExcluded = excludedPackages(prefs).contains(lastPkg);
 
         Switch sw = new Switch(this);
         sw.setChecked(!isExcluded);
         sw.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             @Override
             public void onCheckedChanged(CompoundButton buttonView, boolean showInApp) {
-                String currentCsv = prefs.getString(KEY_EXCLUDED_PKGS, "");
-                String[] parts = currentCsv.split(",");
-                StringBuilder sb = new StringBuilder();
-                for (String p : parts) {
-                    String trimmed = p.trim();
-                    if (!trimmed.isEmpty() && !trimmed.equals(lastPkg)) {
-                        if (sb.length() > 0) sb.append(",");
-                        sb.append(trimmed);
-                    }
-                }
-                if (!showInApp) {
-                    if (sb.length() > 0) sb.append(",");
-                    sb.append(lastPkg);
-                }
-                prefs.edit().putString(KEY_EXCLUDED_PKGS, sb.toString()).apply();
+                Set<String> excluded = excludedPackages(prefs);
+                if (showInApp) excluded.remove(lastPkg); else excluded.add(lastPkg);
+                saveExcludedPackages(prefs, excluded);
             }
         });
         row.addView(sw);
