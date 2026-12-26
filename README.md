@@ -1,29 +1,27 @@
 # Scroll Helper
 
-iOS-style right-edge scrollbar and status-bar tap-to-scroll-to-top for Android 10+ (`minSdkVersion 29`, `~33 KB`, zero dependencies).
+An iOS-style scrollbar for Android: drag it to fly through long lists, and tap the status bar to jump back to the top. It works on Android 10 or newer, takes about 33 KB and has no dependencies.
 
-Works on any Android phone (Samsung One UI, Pixel, Xiaomi, Motorola, Nothing). Tested at 120Hz on a Galaxy S25 running Android 17 / One UI 9.
+<img src="assets/demo.gif" alt="Scroll Helper demo: the settings screen and the scrollbar moving through a list" width="280">
 
-![Scroll Helper demo](assets/demo.gif)
+- **Works where Android hides the bar.** It shows up in X (Twitter) and other Jetpack Compose feeds.
+- **Drag to scrub.** Hold the bar until it expands, then move it up or down.
+- **Tap for the top.** One tap on the center of the status bar goes back to the start; swiping down still opens notifications.
+- **Stays out of the way.** It skips browsers and apps that already draw a scrollbar, and a **Choose apps** list lets you decide where it appears.
+- **Light on battery.** It works only while something is scrolling, with no polling.
 
-## Features
+## Install
 
-- Renders a 120Hz right-edge scrollbar in apps that hide the native indicator, including X (Twitter) and Jetpack Compose feeds.
-- Skips `WebView`, standard `ScrollView`, and browsers that already draw their own scrollbar, plus provides a 1-tap toggle for the most recently used app and a **Choose apps** list, with icons and search, to pick where the scrollbar appears.
-- Expands the scrollbar pill on long-press with haptic feedback so you can drag it vertically to scrub through long lists.
-- Scrolls back to the top of any feed or browser when you tap the center of the status bar (camera cutout), while keeping swipe-down for notifications.
-- Supports Auto, Dark, and Light themes and pauses automatically inside banking apps.
+> [!WARNING]
+> Scroll Helper needs Android's accessibility service and permission to draw over other apps. Some banking apps complain about accessibility services installed outside the Play Store. Scroll Helper pauses inside the banking apps it knows, and the ADB install below is meant to avoid the complaint.
 
-## Installation
-
-### On device (direct APK or Obtainium)
-
-1. Download `scroll-helper.apk` from [Releases](https://github.com/pedrosatin/android-ios-scroll/releases/latest) or add `https://github.com/pedrosatin/android-ios-scroll` to Obtainium.
+1. Download `scroll-helper.apk` from the [latest release](https://github.com/pedrosatin/android-ios-scroll/releases/latest), or add `https://github.com/pedrosatin/android-ios-scroll` to Obtainium.
 2. Open **Scroll Helper** and grant **Display over other apps**.
-3. On Android 13+, tap **Allow restricted settings**, open the top-right `⋮` menu on the App Info screen, and select **Allow restricted settings**.
+3. On Android 13 or newer, tap **Allow restricted settings**, open the `⋮` menu at the top right of the App Info screen, and select **Allow restricted settings**.
 4. Tap **Accessibility service** and enable **Scroll Helper**.
 
-### Via ADB (recommended if you use banking apps)
+<details>
+<summary>Install with ADB, recommended if you use banking apps</summary>
 
 Installing with `-i com.android.vending` sets Google Play Store as the installer source so banking apps do not flag the accessibility service as sideloaded:
 
@@ -40,7 +38,23 @@ fi && \
 adb shell settings put secure accessibility_enabled 1
 ```
 
-## How it fixes Jetpack Compose scrollbars
+</details>
+
+Tested at 120 Hz on a Galaxy S25 with Android 17 and One UI 9. It uses standard Android APIs, so other brands should work too.
+
+<details>
+<summary>Themes and per-app settings</summary>
+
+- The theme can be Auto, Dark or Light.
+- A one-tap switch turns the scrollbar on or off in the app you used last.
+- **Choose apps** lists your apps with icons and search.
+- The scrollbar pauses inside known banking apps unless you turn that option off.
+- Holding the bar expands it, with haptic feedback.
+
+</details>
+
+<details>
+<summary>How the scrollbar follows Jetpack Compose feeds</summary>
 
 Jetpack Compose lazy lists (such as the X/Twitter timeline) emit `TYPE_VIEW_SCROLLED` with `fromIndex = -1`, `itemCount = -1`, and a synthetic `maxScrollY` fixed at `scrollY + 100`. Dividing `scrollY / maxScrollY` pins standard scrollbar overlays at 99%.
 
@@ -48,11 +62,17 @@ Jetpack Compose lazy lists (such as the X/Twitter timeline) emit `TYPE_VIEW_SCRO
 
 Accessibility scroll events arrive about every 100 ms. The thumb is drawn 120 ms behind real time and interpolated between the two surrounding events inside `Choreographer.FrameCallback`, so it moves on every frame at 120 Hz without overshooting. Because that interpolation is linear between events, its velocity steps at each event; a centred Gaussian average over ±64 ms of the trajectory (already known thanks to the render delay) smooths those steps at the end of a fling. A lone scroll event (an app re-measuring after loading content) does not show the bar; a real scroll sends a second event within 250 ms. Thickness (4 dp), color (36% white or black), and fade (250 ms linear, after the bar has been still for 1 s) follow the native Android scrollbar. Only a small window around the thumb accepts touches, so taps next to it still reach the app. Dragging the thumb maps its travel to pages of the list (at most 15 across the whole track in infinite feeds) and sends them as `ACTION_SCROLL_FORWARD`/`ACTION_SCROLL_BACKWARD`, one at a time once the previous page stops moving. An injected gesture would cancel the finger holding the thumb. Pages that have not been sent when the finger lifts are dropped, so the list stops with the finger.
 
-## Battery and performance notes
+</details>
+
+<details>
+<summary>Battery and performance details</summary>
 
 The service only does work when something scrolls or the thumb is being dragged. The frame loop stops as soon as the thumb settles and fades out; there is no polling, no logging, and no work while the screen is idle. Display metrics, theme, and the per-app exclusion list are cached and refreshed only when preferences or the device configuration change, so the per-event and per-frame paths avoid re-querying resources and preferences.
 
-## Build from source
+</details>
+
+<details>
+<summary>Build from source</summary>
 
 ```bash
 ./build.sh
@@ -64,6 +84,8 @@ If you keep a local `res/raw/sensitive_packages_local.txt` list of extra package
 ./build.sh --personal
 ```
 
+</details>
+
 ## License
 
-[MIT](LICENSE)
+Made by [@pedrosatin](https://github.com/pedrosatin). [MIT](LICENSE).
