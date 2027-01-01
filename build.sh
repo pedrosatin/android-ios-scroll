@@ -98,6 +98,7 @@ javac -g:none -source 8 -target 8 -Xlint:-options \
   -d "$BUILD_DIR/classes" \
   "$BUILD_DIR/gen/dev/satin/scrollhelper/R.java" \
   "$ROOT_DIR/src/dev/satin/scrollhelper/AppPickerAdapter.java" \
+  "$ROOT_DIR/src/dev/satin/scrollhelper/TopScroll.java" \
   "$ROOT_DIR/src/dev/satin/scrollhelper/MainActivity.java" \
   "$ROOT_DIR/src/dev/satin/scrollhelper/ScrollAccessibilityService.java"
 

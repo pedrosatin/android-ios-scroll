@@ -6,7 +6,7 @@ An iOS-style scrollbar for Android: drag it to fly through long lists, and tap t
 
 - **Works where Android hides the bar.** It shows up in X (Twitter) and other Jetpack Compose feeds.
 - **Drag to scrub.** Hold the bar until it expands, then move it up or down.
-- **Tap for the top.** One tap on the center of the status bar goes back to the start; swiping down still opens notifications.
+- **Tap for the top.** One tap on the center of the status bar asks the list to go to its first rows (no swipe injection), so it does not trigger pull-to-refresh; swiping down still opens notifications.
 - **Stays out of the way.** It skips browsers and apps that already draw a scrollbar, and a **Choose apps** list lets you decide where it appears.
 - **Light on battery.** It works only while something is scrolling, with no polling.
 

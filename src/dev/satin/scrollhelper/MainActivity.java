@@ -277,6 +277,7 @@ public class MainActivity extends Activity {
     private void openAppPicker() {
         final SharedPreferences prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         final Set<String> excluded = excludedPackages(prefs);
+        ScrollAccessibilityService.loadLocalSensitivePackages(this);
         final List<Map.Entry<String, String>> apps = launcherApps(excluded);
         final Set<String> paused = new HashSet<>();
         final Set<String> shown = new HashSet<>();
@@ -317,6 +318,17 @@ public class MainActivity extends Activity {
             String pkg = info.activityInfo.packageName;
             if (pkg.equals(getPackageName()) || labels.containsKey(pkg)) continue;
             labels.put(pkg, info.loadLabel(pm).toString());
+        }
+        for (String pkg : excluded) {
+            if (labels.containsKey(pkg) || pkg.equals(getPackageName())) continue;
+            String label = pkg;
+            try {
+                ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
+                CharSequence loaded = pm.getApplicationLabel(ai);
+                if (loaded != null && loaded.length() > 0) label = loaded.toString();
+            } catch (Exception ignored) {
+            }
+            labels.put(pkg, label);
         }
         List<Map.Entry<String, String>> apps = new ArrayList<>(labels.entrySet());
         Collections.sort(apps, new Comparator<Map.Entry<String, String>>() {

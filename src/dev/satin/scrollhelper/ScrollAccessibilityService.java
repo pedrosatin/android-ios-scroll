@@ -12,6 +12,7 @@ import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -42,7 +43,8 @@ public class ScrollAccessibilityService extends AccessibilityService implements 
     // Kept attached when disabled, their two stacked 0.8-alpha windows made the
     // top-right corner obscure other apps, and Android dropped those touches.
     private boolean barWindowsAttached = false;
-    private static final Object SCROLL_TOP_TOKEN = new Object();
+    private AccessibilityNodeInfo topTarget;
+    private int topPagesDone;
     // The top tap window exists only while "Tap status bar" is on,
     // and is untouchable whenever the status bar is hidden (fullscreen apps).
     private WindowManager.LayoutParams topParams;
@@ -382,7 +384,7 @@ public class ScrollAccessibilityService extends AccessibilityService implements 
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE);
         refreshCaches();
-        loadLocalSensitivePackages();
+        loadLocalSensitivePackages(this);
         if (!prefsListenerRegistered) {
             prefs.registerOnSharedPreferenceChangeListener(prefsListener);
             prefsListenerRegistered = true;
@@ -392,16 +394,24 @@ public class ScrollAccessibilityService extends AccessibilityService implements 
 
     // Optional per-device list (one package per line, # comments), compiled in
     // from res/raw/sensitive_packages_local.txt when that file exists.
-    private void loadLocalSensitivePackages() {
-        int id = getResources().getIdentifier("sensitive_packages_local", "raw", getPackageName());
-        if (id == 0) return;
+    private static boolean localPackagesLoaded;
+
+    static void loadLocalSensitivePackages(Context context) {
+        if (localPackagesLoaded) return;
+        int id = context.getResources().getIdentifier(
+                "sensitive_packages_local", "raw", context.getPackageName());
+        if (id == 0) {
+            localPackagesLoaded = true;
+            return;
+        }
         try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(
-                getResources().openRawResource(id), java.nio.charset.StandardCharsets.UTF_8))) {
+                context.getResources().openRawResource(id), java.nio.charset.StandardCharsets.UTF_8))) {
             String line;
             while ((line = r.readLine()) != null) {
                 line = line.trim();
                 if (!line.isEmpty() && !line.startsWith("#")) SENSITIVE_PACKAGES.add(line);
             }
+            localPackagesLoaded = true;
         } catch (Exception ignored) {
         }
     }
@@ -616,6 +626,7 @@ public class ScrollAccessibilityService extends AccessibilityService implements 
 
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
+                        stopTopScroll();
                         isDragging = true;
                         clearSamples();
                         targetAlpha = 1.0f;
@@ -737,6 +748,7 @@ public class ScrollAccessibilityService extends AccessibilityService implements 
             public boolean onTouch(View v, MotionEvent event) {
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
+                        stopTopScroll();
                         downX = event.getRawX();
                         downY = event.getRawY();
                         downTime = System.currentTimeMillis();
@@ -953,6 +965,8 @@ public class ScrollAccessibilityService extends AccessibilityService implements 
                 || (!isSelfApp && shouldSkipNativeScrollbars() && NATIVE_SCROLLBAR_PACKAGES.contains(pkg));
 
         if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            if (topTarget != null && (event.getWindowId() != topTarget.getWindowId()
+                    || !pkg.equals(currentPackage))) stopTopScroll();
             if (!pkg.isEmpty() && !pkg.equals(currentPackage)) {
                 currentPackage = pkg;
                 if (!isSelfApp && !IGNORED_PACKAGES.contains(pkg) && !SENSITIVE_PACKAGES.contains(pkg) && prefs != null) {
@@ -1352,20 +1366,30 @@ public class ScrollAccessibilityService extends AccessibilityService implements 
         }
     }
 
-    // 1 = some vertical list can still scroll up, 0 = lists found
-    // but all are at the top, -1 = unknown (no scrollable node exposed).
-    private int canScrollUpMore() {
-        AccessibilityNodeInfo root;
-        try {
-            root = getRootInActiveWindow();
-        } catch (Exception e) {
-            return -1;
+    private boolean actionPresent(AccessibilityNodeInfo node, int actionId) {
+        for (AccessibilityNodeInfo.AccessibilityAction a : node.getActionList()) {
+            if (a.getId() == actionId) return true;
         }
-        if (root == null) return -1;
+        return false;
+    }
+
+    private TopScroll.Action topAction(AccessibilityNodeInfo node, boolean allowJump) {
+        boolean up = actionPresent(node, android.R.id.accessibilityActionScrollUp);
+        boolean backward = actionPresent(node, AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD);
+        boolean horizontal = actionPresent(node, android.R.id.accessibilityActionScrollLeft)
+                || actionPresent(node, android.R.id.accessibilityActionScrollRight);
+        boolean toPosition = allowJump
+                && actionPresent(node, android.R.id.accessibilityActionScrollToPosition);
+        return TopScroll.next(topPagesDone, up, backward, horizontal, toPosition);
+    }
+
+    private AccessibilityNodeInfo findTopTarget() {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return null;
         java.util.ArrayDeque<AccessibilityNodeInfo> queue = new java.util.ArrayDeque<>();
         queue.add(root);
         int visited = 0;
-        boolean sawScrollable = false;
+        AccessibilityNodeInfo best = null;
         Rect r = new Rect();
         try {
             while (!queue.isEmpty() && visited < 400) {
@@ -1374,15 +1398,10 @@ public class ScrollAccessibilityService extends AccessibilityService implements 
                 if (n == null) continue;
                 if (n.isScrollable() && n.isVisibleToUser()) {
                     n.getBoundsInScreen(r);
-                    if (r.height() >= 200 * cachedDensity) {
-                        sawScrollable = true;
-                        for (AccessibilityNodeInfo.AccessibilityAction a : n.getActionList()) {
-                            if (a.getId() == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
-                                    || a.getId() == android.R.id.accessibilityActionScrollUp) {
-                                recycleNode(n);
-                                return 1;
-                            }
-                        }
+                    if (r.height() >= 200 * cachedDensity
+                            && topAction(n, true) != TopScroll.Action.STOP) {
+                        if (best != null) recycleNode(best);
+                        best = AccessibilityNodeInfo.obtain(n);
                     }
                 }
                 for (int i = 0; i < n.getChildCount(); i++) {
@@ -1391,10 +1410,10 @@ public class ScrollAccessibilityService extends AccessibilityService implements 
                 }
                 recycleNode(n);
             }
-            return sawScrollable ? 0 : -1;
         } finally {
             for (AccessibilityNodeInfo q : queue) recycleNode(q);
         }
+        return best;
     }
 
     // Nodes obtained from the window must be recycled before API 33;
@@ -1405,14 +1424,11 @@ public class ScrollAccessibilityService extends AccessibilityService implements 
     }
 
     private void scrollToTopBurst() {
-        // "Pause in banking apps" and the user's exclusions also
-        // stop the injected swipes, not only the scrollbar drawing.
         if ((shouldHideInBanks() && SENSITIVE_PACKAGES.contains(currentPackage))
                 || isUserExcludedPackage(currentPackage)) {
             return;
         }
-        // Already at the top: a swipe-down would only trigger pull-to-refresh.
-        if (canScrollUpMore() == 0) return;
+        stopTopScroll();
         ScrollTracker tracker = trackers.get(currentPackage);
         if (tracker != null) {
             tracker.cumulativePixels = 0f;
@@ -1434,26 +1450,68 @@ public class ScrollAccessibilityService extends AccessibilityService implements 
             ensureAnimating();
         }
 
-        DisplayMetrics dm = cachedMetrics;
-        handler.removeCallbacksAndMessages(SCROLL_TOP_TOKEN);
-        for (int i = 0; i < 4; i++) {
-            handler.postAtTime(new Runnable() {
-                @Override
-                public void run() {
-                    if (canScrollUpMore() == 0) {
-                        handler.removeCallbacksAndMessages(SCROLL_TOP_TOKEN);
+        try {
+            topTarget = findTopTarget();
+        } catch (IllegalStateException ignored) {
+            return;
+        }
+        topPagesDone = 0;
+        if (topTarget != null) handler.post(topStep);
+    }
+
+    private void stopTopScroll() {
+        handler.removeCallbacks(topStep);
+        recycleNode(topTarget);
+        topTarget = null;
+        topPagesDone = 0;
+    }
+
+    private final Runnable topStep = new Runnable() {
+        @Override
+        public void run() {
+            AccessibilityNodeInfo node = topTarget;
+            if (node == null) return;
+            try {
+                if (!node.refresh()) {
+                    stopTopScroll();
+                    return;
+                }
+                TopScroll.Action action = topAction(node, true);
+                boolean ok;
+                if (action == TopScroll.Action.FIRST_ROW) {
+                    Bundle args = new Bundle();
+                    args.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_ROW_INT, 0);
+                    ok = node.performAction(android.R.id.accessibilityActionScrollToPosition, args);
+                    if (!ok) {
+                        action = topAction(node, false);
+                    } else {
+                        stopTopScroll();
                         return;
                     }
-                    Path p = new Path();
-                    p.moveTo(dm.widthPixels * 0.46f, dm.heightPixels * 0.20f);
-                    p.lineTo(dm.widthPixels * 0.46f, dm.heightPixels * 0.85f);
-                    GestureDescription.Builder b = new GestureDescription.Builder();
-                    b.addStroke(new GestureDescription.StrokeDescription(p, 0, 75));
-                    dispatchGesture(b.build(), null, null);
                 }
-            }, SCROLL_TOP_TOKEN, android.os.SystemClock.uptimeMillis() + i * 110L);
+                if (action == TopScroll.Action.UP) {
+                    ok = node.performAction(android.R.id.accessibilityActionScrollUp);
+                } else if (action == TopScroll.Action.BACKWARD) {
+                    ok = node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD);
+                } else {
+                    stopTopScroll();
+                    return;
+                }
+                if (!ok) {
+                    stopTopScroll();
+                    return;
+                }
+                topPagesDone++;
+                if (topPagesDone >= TopScroll.MAX_PAGES) {
+                    stopTopScroll();
+                    return;
+                }
+                handler.postDelayed(this, 110L);
+            } catch (IllegalStateException ignored) {
+                stopTopScroll();
+            }
         }
-    }
+    };
 
     private static float clamp(float val, float min, float max) {
         return Math.max(min, Math.min(max, val));
@@ -1624,11 +1682,13 @@ public class ScrollAccessibilityService extends AccessibilityService implements 
 
     @Override
     public void onInterrupt() {
+        stopTopScroll();
     }
 
     @Override
     public void onDestroy() {
         super.onDestroy();
+        stopTopScroll();
         Choreographer.getInstance().removeFrameCallback(this);
         animRunning = false;
         handler.removeCallbacksAndMessages(null);
